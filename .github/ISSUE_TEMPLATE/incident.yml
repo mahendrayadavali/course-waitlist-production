@@ -1,0 +1,47 @@
+name: Production incident
+description: Record a service incident using the operational incident process.
+title: "[INCIDENT] "
+labels: ["incident"]
+body:
+  - type: input
+    id: incident_id
+    attributes:
+      label: Incident ID
+      placeholder: INC-YYYY-NNN
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - SEV1
+        - SEV2
+        - SEV3
+        - SEV4
+    validations:
+      required: true
+  - type: input
+    id: commander
+    attributes:
+      label: Incident commander
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Customer impact and start time
+    validations:
+      required: true
+  - type: textarea
+    id: mitigation
+    attributes:
+      label: Mitigation and current status
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Dashboard, logs, traces and request IDs
+    validations:
+      required: false

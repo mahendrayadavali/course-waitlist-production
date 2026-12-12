@@ -1,0 +1,13 @@
+aws_region          = "ap-south-1"
+project             = "course-waitlist"
+environment         = "prod"
+desired_count       = 2
+db_instance_class   = "db.t4g.small"
+container_image     = "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/course-waitlist-prod:COMMIT_SHA"
+acm_certificate_arn = "arn:aws:acm:ap-south-1:ACCOUNT:certificate/CERTIFICATE_ID"
+app_db_secret_arn   = "arn:aws:secretsmanager:ap-south-1:ACCOUNT:secret:course-waitlist/prod/app-db"
+
+alarm_email          = "" # Set a monitored on-call address; confirm the SNS subscription.
+alarm_actions_enabled = true
+# For high-assurance production, override with an approved immutable image digest.
+adot_collector_image = "public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0"

@@ -1,0 +1,11 @@
+# CodeDeploy AppSpec for the ECS blue/green deployment. The deploy workflow replaces the placeholder
+# with the revision it has just registered.
+version: 0.0
+Resources:
+  - TargetService:
+      Type: AWS::ECS::Service
+      Properties:
+        TaskDefinition: <TASK_DEFINITION>
+        LoadBalancerInfo:
+          ContainerName: api
+          ContainerPort: 8080

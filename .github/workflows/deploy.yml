@@ -1,0 +1,171 @@
+name: Deploy to ECS
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  id-token: write
+  contents: read
+  actions: read   # download the image artifact produced by the CI run
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+  ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+  ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+  CONTAINER_NAME: api
+  CODEDEPLOY_APP: ${{ vars.CODEDEPLOY_APP }}
+  CODEDEPLOY_DEPLOYMENT_GROUP: ${{ vars.CODEDEPLOY_DEPLOYMENT_GROUP }}
+
+jobs:
+  deploy:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'push' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Record commit time for lead-time metrics
+        run: echo "COMMIT_TIME=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2
+        id: login-ecr
+
+      # Promote the exact image that passed CI and the vulnerability scan; nothing is rebuilt here.
+      - name: Download the tested image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: course-waitlist-image
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Load and push the tested image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          gunzip -c course-waitlist-image.tar.gz | docker load
+          docker tag "course-waitlist:${SHA}" "$REGISTRY/$ECR_REPOSITORY:$SHA"
+          docker push "$REGISTRY/$ECR_REPOSITORY:$SHA"
+          echo "IMAGE=$REGISTRY/$ECR_REPOSITORY:$SHA" >> "$GITHUB_ENV"
+
+      - name: Record current revision for rollback
+        run: |
+          echo "PREVIOUS_TASK_DEFINITION=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_ENV"
+
+      # Schema changes run before the new code starts. Migrations must be backward compatible (expand/contract).
+      - name: Render the migration task with the tested image
+        run: |
+          aws ecs describe-task-definition --task-definition "$MIGRATION_TASK_FAMILY" --query taskDefinition > migration-current.json
+          python scripts/render_task_definition.py --input migration-current.json --container migration \
+            --image "$IMAGE" --output migration-new.json
+          aws ecs register-task-definition --cli-input-json file://migration-new.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text > migration-arn.txt
+          echo "MIGRATION_TASK_DEFINITION=$(cat migration-arn.txt)" >> "$GITHUB_ENV"
+        env:
+          MIGRATION_TASK_FAMILY: ${{ vars.MIGRATION_TASK_FAMILY }}
+
+      - name: Run database migrations (gated)
+        run: bash scripts/run_migration_task.sh
+        env:
+          ECS_CLUSTER: ${{ env.ECS_CLUSTER }}
+          MIGRATION_SUBNETS: ${{ vars.MIGRATION_SUBNETS }}
+          MIGRATION_SECURITY_GROUP: ${{ vars.MIGRATION_SECURITY_GROUP }}
+
+      - name: Render the API task definition with the tested image
+        run: |
+          aws ecs describe-task-definition --task-definition "$PREVIOUS_TASK_DEFINITION" --query taskDefinition > task-definition.json
+          python scripts/render_task_definition.py --input task-definition.json --container "$CONTAINER_NAME" \
+            --image "$IMAGE" --output task-definition-new.json
+
+      # Canary: CodeDeploy sends 10% of traffic to the new task set, bakes for five minutes, then cuts over.
+      # Its alarms (ALB 5xx, fast error-budget burn) stop and roll back the deployment automatically.
+      - name: Blue/green canary deployment (CodeDeploy)
+        id: deploy
+        uses: aws-actions/amazon-ecs-deploy-task-definition@a00d4d57ac0de1a99b39fe469f3d898d38717c2b # v2
+        with:
+          task-definition: task-definition-new.json
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          codedeploy-appspec: appspec.yaml
+          codedeploy-application: ${{ env.CODEDEPLOY_APP }}
+          codedeploy-deployment-group: ${{ env.CODEDEPLOY_DEPLOYMENT_GROUP }}
+          codedeploy-deployment-description: "CI ${{ github.event.workflow_run.run_number }} ${{ github.event.workflow_run.head_sha }}"
+          wait-for-service-stability: true
+
+      - name: Mark deployment time
+        if: ${{ steps.deploy.outcome == 'success' }}
+        run: echo "DEPLOYED_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+
+      - name: Post-deployment health smoke test
+        id: smoke
+        if: ${{ vars.API_BASE_URL != '' }}
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: bash scripts/post_deploy_smoke.sh
+
+      - name: Optional read-load check (opt-in)
+        id: load
+        if: ${{ vars.RUN_POST_DEPLOY_LOAD_TEST == 'true' && vars.API_BASE_URL != '' }}
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          OFFERING_ID: ${{ vars.K6_OFFERING_ID }}
+          ACCESS_TOKEN: ${{ secrets.K6_ACCESS_TOKEN }}
+          VUS: "5"
+          DURATION: "1m"
+        run: |
+          if [ -z "$ACCESS_TOKEN" ]; then echo "K6_ACCESS_TOKEN secret not set; skipping load check"; exit 0; fi
+          docker run --rm -e API_BASE_URL -e OFFERING_ID -e ACCESS_TOKEN -e VUS -e DURATION \
+            -v "$PWD/tests/load:/scripts:ro" grafana/k6:1.0.0 run /scripts/api_read_load.js
+
+      # Roll back by deploying the previous revision as an all-at-once deployment (no canary delay).
+      - name: Roll back to the previous revision if post-deploy checks fail
+        id: rollback
+        if: ${{ failure() && steps.deploy.outcome == 'success' }}
+        run: |
+          python scripts/codedeploy_revision.py --task-definition-arn "$PREVIOUS_TASK_DEFINITION" \
+            --container "$CONTAINER_NAME" --port 8080 --output rollback-revision.json
+          DEPLOYMENT_ID="$(aws deploy create-deployment --application-name "$CODEDEPLOY_APP" \
+            --deployment-group-name "$CODEDEPLOY_DEPLOYMENT_GROUP" \
+            --deployment-config-name CodeDeployDefault.ECSAllAtOnce \
+            --description "Rollback after failed post-deploy checks" \
+            --revision file://rollback-revision.json --query deploymentId --output text)"
+          aws deploy wait deployment-successful --deployment-id "$DEPLOYMENT_ID"
+          echo "RESTORED_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+
+      # DORA record: written for every attempted production deployment, including failures.
+      - name: Write deployment record
+        if: ${{ always() && steps.deploy.outcome != 'skipped' }}
+        run: |
+          OUTCOME=success
+          if [ "${{ steps.deploy.outcome }}" != "success" ]; then OUTCOME=failed; fi
+          if [ "${{ steps.rollback.outcome }}" == "success" ]; then OUTCOME=rolled_back; fi
+          if [ "$OUTCOME" == "success" ] && { [ "${{ steps.smoke.outcome }}" == "failure" ] || [ "${{ steps.load.outcome }}" == "failure" ]; }; then OUTCOME=failed; fi
+          python scripts/deployment_record.py --commit-sha "${{ github.event.workflow_run.head_sha }}" \
+            --commit-time "$COMMIT_TIME" --deployed-at "${DEPLOYED_AT:-$(date -u +%FT%TZ)}" \
+            --outcome "$OUTCOME" --restored-at "${RESTORED_AT:-}" --run-id "${{ github.run_id }}" \
+            --output deployment-record.json || python scripts/deployment_record.py --commit-sha "${{ github.event.workflow_run.head_sha }}" \
+            --commit-time "$COMMIT_TIME" --outcome failed --run-id "${{ github.run_id }}" --output deployment-record.json
+
+      - name: Upload deployment record
+        if: ${{ always() && steps.deploy.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deployment-record-${{ github.run_id }}
+          path: deployment-record.json
+          retention-days: 90
+          if-no-files-found: error

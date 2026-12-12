@@ -1,0 +1,8 @@
+# Replace these placeholders with real GitHub teams before enabling branch protection.
+* @YOUR_ORG/platform-owners
+/app/ @YOUR_ORG/application-owners
+/terraform/ @YOUR_ORG/cloud-platform-owners
+/.github/ @YOUR_ORG/devops-owners
+/SECURITY.md @YOUR_ORG/security-owners
+/RUNBOOK.md @YOUR_ORG/sre-owners
+/SLO.md @YOUR_ORG/sre-owners
