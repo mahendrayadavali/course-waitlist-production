@@ -41,7 +41,7 @@ Cognito access tokens are verified using the pool JWKS, issuer, token type and a
 
 ## Known design limits
 - No front-end, payment integration, notification queue, multi-term catalog or course-grade/co-requisite model.
-- No idempotency-key table; current enrollment/drop calls are state-idempotent, but future external side effects should use explicit idempotency.
+- Idempotency keys are optional. Enroll and drop accept an `Idempotency-Key` header, scoped to the caller's Cognito `sub` and kept for 24 hours. A retry returns the original outcome; reusing a key for a different request returns 422. Expired rows are replaced on reuse; a scheduled purge job is not yet in place.
 - Transcript updates currently scan and lock all offerings. Measure before scaling to large catalogs.
 - No cross-region active-active deployment. RDS Multi-AZ addresses AZ-level availability, not regional disaster recovery.
 - Current metrics include HTTP and business outcome counters. Distributed tracing, notification routing, formal load/chaos testing and production recovery evidence remain go-live work.

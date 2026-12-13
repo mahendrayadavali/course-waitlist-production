@@ -51,3 +51,21 @@ class Registration(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+
+
+class IdempotencyRecord(Base):
+    """Stored outcome of an enroll/drop call made with an Idempotency-Key header.
+
+    Keys are scoped to the caller (Cognito `sub`), so two users cannot collide or read each other's
+    results. The fingerprint ties a key to one operation; reusing a key for a different request is
+    rejected instead of silently returning the wrong outcome.
+    """
+    __tablename__ = "idempotency_keys"
+
+    principal: Mapped[str] = mapped_column(String(128), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    response: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
+    )

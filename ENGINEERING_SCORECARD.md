@@ -78,12 +78,12 @@ The planned steps to close these, and which of them need a live AWS account, are
 
 1. **Live proof.** No hosted CI run, no `terraform plan` or `apply`, no image build with Docker, no Trivy run, no pipeline run, no alarm test, no SNS delivery test. Each of these must be done in the real environment.
 2. **Owners and approvals.** CODEOWNERS and `SERVICE_CATALOG.md` name the sole maintainer. Roles that need a real organisation (business owner, on-call rota, independent reviewers) are marked as not assigned rather than invented. Branch protection and production reviewers are GitHub settings, not repository files.
-3. **Digests.** The Python base image and the ADOT collector image are not pinned by digest. This needs registry access to resolve.
+3. **Digests.** The Python base image is pinned by digest (Dependabot updates it). The ADOT collector image is still pinned by tag only.
 4. **Per-route latency alarm.** Route-level latency needs metric dimensions confirmed in CloudWatch after the first deploy.
 5. **Exercises.** Load, failover, restore and rollback drills (DR_DRILL.md) have not been run.
 6. **Readonly root filesystem.** Enabled in Terraform but not run in a container. A write to a root path would fail at runtime.
-7. **Workflow linting.** Workflow YAML parses, but actionlint has not been run yet.
-8. **Terraform linting.** tflint was not added.
+7. **Workflow linting.** Done: actionlint runs in CI (`workflow-lint` job, checksum-verified binary).
+8. **Terraform linting.** Done: tflint with the recommended preset and AWS ruleset runs in the `terraform` job.
 
 ### Evidence available now
 

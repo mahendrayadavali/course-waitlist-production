@@ -2,21 +2,24 @@
 
 This is the single source of truth for what has been verified. Other documents link here instead of repeating numbers.
 
-Last updated: 2026-12-13, branch `assessment-polish`.
+Last updated: 2026-12-13, branch `next-level-hardening`.
 
 ## Verified locally (Python 3.13, PostgreSQL 16)
 
 | Check | Command | Result |
 |---|---|---|
-| Unit, API and PostgreSQL concurrency tests | `coverage run -m pytest -q` with `TEST_POSTGRES_URL` set | **68 passed, 0 skipped** |
-| Unit and API tests without PostgreSQL | `python -m pytest -q` | 66 passed, 2 skipped (the PostgreSQL tests) |
-| Coverage | `coverage report` | 89% (CI gate: 80%) |
-| Migrations | `alembic upgrade head` on an empty PostgreSQL 16 database | Pass |
+| Unit, API, property-based and PostgreSQL concurrency tests | `coverage run -m pytest -q` with `TEST_POSTGRES_URL` set | **75 passed, 0 skipped** |
+| Coverage | `coverage report` | 90% (CI gate: 80%) |
+| Migrations | `alembic upgrade head`, `downgrade 0001_initial`, `upgrade head` on an empty PostgreSQL 16 database | Pass |
+| Workflow lint | `actionlint` 1.7.12 | Clean |
+| Terraform lint | `tflint` 0.66.0, recommended preset + AWS ruleset 0.50.0 | Clean |
 | Lint | `ruff check .` | Clean |
 | Types | `mypy app --ignore-missing-imports` | Clean |
 | Static security | `bandit -q -r app` | No findings |
 
 The PostgreSQL tests run 18 concurrent enrollment attempts against three seats and check capacity, FIFO promotion and skip-and-retain behaviour against real row locks.
+
+The property-based test (`tests/test_properties.py`, Hypothesis) runs 400 random sequences of enroll, drop and transcript updates against a reference model. It was checked by planting bugs: reversing promotion order, promoting ineligible waiters, and removing the capacity stop were each caught.
 
 ## Verified in hosted CI (GitHub Actions, `main`)
 

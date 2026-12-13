@@ -1,5 +1,6 @@
-# Pin this base image by digest for production builds (python:3.12-slim@sha256:<digest>).
-FROM python:3.12-slim AS runtime
+# Pinned by digest so every build starts from the same scanned base. Dependabot (docker ecosystem)
+# opens a PR when python:3.12-slim publishes a new digest.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

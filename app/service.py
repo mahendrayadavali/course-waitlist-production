@@ -1,7 +1,10 @@
+import hashlib
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
-from app.models import Offering, Learner, Registration
+from app.models import IdempotencyRecord, Offering, Learner, Registration
 
 def _courses(raw: list[str]) -> set[str]:
     return set(raw)
@@ -66,11 +69,65 @@ def upsert_learner(db: Session, payload):
     db.commit()
     return {"learner_id": learner.id, "promoted": promoted}
 
-def enroll(db: Session, offering_id: str, learner_id: str):
+IDEMPOTENCY_TTL = timedelta(hours=24)
+
+
+def _fingerprint(operation: str, offering_id: str, learner_id: str) -> str:
+    return hashlib.sha256(f"{operation}\n{offering_id}\n{learner_id}".encode()).hexdigest()
+
+
+def _replay(db: Session, idempotency: tuple[str, str] | None, fingerprint: str) -> dict | None:
+    """Return the stored result for a retried request, or None if this is the first attempt.
+
+    Called while the offering row is locked, so two concurrent requests with the same key are
+    serialised: the second one sees the first one's record.
+    """
+    if idempotency is None:
+        return None
+    principal, key = idempotency
+    record = db.get(IdempotencyRecord, (principal, key))
+    if record is None:
+        return None
+    created = record.created_at if record.created_at.tzinfo else record.created_at.replace(tzinfo=UTC)
+    if datetime.now(UTC) - created > IDEMPOTENCY_TTL:
+        db.delete(record)
+        db.flush()
+        return None
+    if record.fingerprint != fingerprint:
+        raise HTTPException(422, "Idempotency-Key was already used for a different request")
+    return {**record.response, "idempotent_replay": True}
+
+
+def _remember(db: Session, idempotency: tuple[str, str] | None, fingerprint: str, result: dict) -> None:
+    if idempotency is not None:
+        principal, key = idempotency
+        db.add(IdempotencyRecord(principal=principal, key=key, fingerprint=fingerprint, response=result))
+
+
+def _lock_offering(db: Session, offering_id: str) -> Offering:
     # Serialize enrollment/drop operations for one offering around its capacity count.
     offering = db.scalar(select(Offering).where(Offering.id == offering_id).with_for_update())
     if not offering:
         raise HTTPException(404, "Offering not found")
+    return offering
+
+
+def enroll(db: Session, offering_id: str, learner_id: str,
+           idempotency: tuple[str, str] | None = None):
+    offering = _lock_offering(db, offering_id)
+    fingerprint = _fingerprint("enroll", offering_id, learner_id)
+    replay = _replay(db, idempotency, fingerprint)
+    if replay is not None:
+        db.commit()
+        return replay
+    result = _enroll_locked(db, offering, learner_id)
+    _remember(db, idempotency, fingerprint, result)
+    db.commit()
+    return result
+
+
+def _enroll_locked(db: Session, offering: Offering, learner_id: str) -> dict:
+    offering_id = offering.id
     learner = db.get(Learner, learner_id)
     if not learner:
         raise HTTPException(404, "Learner not found")
@@ -82,13 +139,11 @@ def enroll(db: Session, offering_id: str, learner_id: str):
             position = db.scalar(select(func.count()).select_from(Registration).where(
                 Registration.offering_id == offering_id, Registration.status == "WAITLISTED",
                 Registration.id <= existing.id))
-        db.commit()
         return {"learner_id": learner_id, "status": "ALREADY_" + existing.status,
                 "position": position, "promoted": []}
     # Existing eligible waiters get first claim before a newcomer, preventing queue bypass.
     promoted = _promote(db, offering)
     if not set(offering.prerequisites).issubset(_courses(learner.completed_courses)):
-        db.commit()
         return {"learner_id": learner_id, "status": "NOT_ELIGIBLE", "promoted": promoted}
     count = db.scalar(select(func.count()).select_from(Registration).where(
         Registration.offering_id == offering_id, Registration.status == "ENROLLED"))
@@ -100,26 +155,34 @@ def enroll(db: Session, offering_id: str, learner_id: str):
     if status == "WAITLISTED":
         position = db.scalar(select(func.count()).select_from(Registration).where(
             Registration.offering_id == offering_id, Registration.status == "WAITLISTED"))
-    db.commit()
     return {"learner_id": learner_id, "status": status, "position": position, "promoted": promoted}
 
-def drop(db: Session, offering_id: str, learner_id: str):
-    offering = db.scalar(select(Offering).where(Offering.id == offering_id).with_for_update())
-    if not offering:
-        raise HTTPException(404, "Offering not found")
-    reg = db.scalar(select(Registration).where(
-        Registration.offering_id == offering_id, Registration.learner_id == learner_id).with_for_update())
-    if not reg:
+
+def drop(db: Session, offering_id: str, learner_id: str,
+         idempotency: tuple[str, str] | None = None):
+    offering = _lock_offering(db, offering_id)
+    fingerprint = _fingerprint("drop", offering_id, learner_id)
+    replay = _replay(db, idempotency, fingerprint)
+    if replay is not None:
         db.commit()
+        return replay
+    result = _drop_locked(db, offering, learner_id)
+    _remember(db, idempotency, fingerprint, result)
+    db.commit()
+    return result
+
+
+def _drop_locked(db: Session, offering: Offering, learner_id: str) -> dict:
+    reg = db.scalar(select(Registration).where(
+        Registration.offering_id == offering.id, Registration.learner_id == learner_id).with_for_update())
+    if not reg:
         return {"learner_id": learner_id, "status": "NOT_REGISTERED", "promoted": []}
     if reg.status == "WAITLISTED":
         db.delete(reg)
-        db.commit()
         return {"learner_id": learner_id, "status": "REMOVED_FROM_WAITLIST", "promoted": []}
     db.delete(reg)
     db.flush()
     promoted = _promote(db, offering)
-    db.commit()
     return {"learner_id": learner_id, "status": "DROPPED", "promoted": promoted}
 
 def learner_snapshot(db: Session, offering_id: str, learner_id: str | None):

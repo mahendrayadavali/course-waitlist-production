@@ -1,8 +1,9 @@
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from prometheus_client import Counter
 from opentelemetry import trace
@@ -180,39 +181,58 @@ def upsert_learner(
 def authorize_learner(learner_id: str, principal: dict):
     """Allow self-service access or an explicitly privileged administrator."""
     if principal.get("sub") != learner_id and not is_admin(principal):
-        from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="Cannot manage another learner")
 
 def _require_enrollment_writes() -> None:
     """Kill switch: during an incident, operators turn enrollment writes off without a code change."""
     if not is_enabled("enrollment_writes"):
-        from fastapi import HTTPException
         raise HTTPException(status_code=503, detail="Enrollment changes are temporarily disabled")
 
-@app.post("/v1/offerings/{offering_id}/learners/{learner_id}/enroll")
-def enroll(offering_id: str, learner_id: str, db: Session=Depends(get_db), principal=Depends(current_principal)):
-    authorize_learner(learner_id, principal)
-    _require_enrollment_writes()
-    with tracer.start_as_current_span("waitlist.enroll") as span:
-        span.set_attribute("offering.id", offering_id)
-        result = service.enroll(db, offering_id, learner_id)
-        span.set_attribute("enrollment.status", result["status"])
+IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
+
+
+def idempotency_scope(principal: dict, key: str | None) -> tuple[str, str] | None:
+    """Scope a client-supplied Idempotency-Key to the caller so keys never cross users."""
+    if key is None:
+        return None
+    if not IDEMPOTENCY_KEY_PATTERN.fullmatch(key):
+        raise HTTPException(status_code=422, detail="Idempotency-Key must be 8-128 characters of A-Z, a-z, 0-9, _ or -")
+    return (str(principal.get("sub")), key)
+
+
+def _record_outcome(result: dict) -> None:
+    # A replayed retry already counted its outcome the first time; counting again would inflate metrics.
+    if result.get("idempotent_replay"):
+        return
     ENROLLMENT_OUTCOMES.labels(status=result["status"]).inc()
     WAITLIST_PROMOTIONS.inc(len(result.get("promoted", [])))
     record_enrollment(result["status"], len(result.get("promoted", [])))
+
+
+@app.post("/v1/offerings/{offering_id}/learners/{learner_id}/enroll")
+def enroll(offering_id: str, learner_id: str, db: Session=Depends(get_db), principal=Depends(current_principal),
+           idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+    authorize_learner(learner_id, principal)
+    _require_enrollment_writes()
+    scope = idempotency_scope(principal, idempotency_key)
+    with tracer.start_as_current_span("waitlist.enroll") as span:
+        span.set_attribute("offering.id", offering_id)
+        result = service.enroll(db, offering_id, learner_id, scope)
+        span.set_attribute("enrollment.status", result["status"])
+    _record_outcome(result)
     return result
 
 @app.delete("/v1/offerings/{offering_id}/learners/{learner_id}")
-def drop(offering_id: str, learner_id: str, db: Session=Depends(get_db), principal=Depends(current_principal)):
+def drop(offering_id: str, learner_id: str, db: Session=Depends(get_db), principal=Depends(current_principal),
+         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
     authorize_learner(learner_id, principal)
     _require_enrollment_writes()
+    scope = idempotency_scope(principal, idempotency_key)
     with tracer.start_as_current_span("waitlist.drop") as span:
         span.set_attribute("offering.id", offering_id)
-        result = service.drop(db, offering_id, learner_id)
+        result = service.drop(db, offering_id, learner_id, scope)
         span.set_attribute("enrollment.status", result["status"])
-    ENROLLMENT_OUTCOMES.labels(status=result["status"]).inc()
-    WAITLIST_PROMOTIONS.inc(len(result.get("promoted", [])))
-    record_enrollment(result["status"], len(result.get("promoted", [])))
+    _record_outcome(result)
     return result
 
 @app.get("/v1/offerings/{offering_id}")
