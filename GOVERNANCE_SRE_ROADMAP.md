@@ -20,7 +20,7 @@ The repository already describes the processes (change management, incident resp
 
 ## SRE
 
-Local drills (G-independent) run against Docker Compose and must be labelled **local, not AWS** when recorded in `DR_DRILL.md`.
+Local drills (S1–S3) run against Docker Compose and must be labelled **local, not AWS** when recorded in `DR_DRILL.md`.
 
 | # | Step | Evidence it produces | Needs AWS? |
 |---|---|---|---|
