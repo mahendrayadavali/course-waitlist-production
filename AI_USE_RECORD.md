@@ -4,7 +4,7 @@
 The transformation began from the supplied `course-waitlist-main.zip`, which contained a single-offering in-memory Python service, unit tests and a design/AI-use record.
 
 ## Scope approved for this evolution
-The user explicitly requested that the project evolve into a complete AWS production-oriented application. This supersedes the earlier assessment's in-memory/no-database limitation.
+I chose to take the project beyond the original in-memory brief and evolve it into an AWS production-oriented application, using AI assistance for drafting and review. This supersedes the earlier assessment's in-memory/no-database limitation.
 
 ## Major engineering decisions
 - Preserved FIFO waitlist and skip-and-retain semantics.
@@ -18,6 +18,9 @@ The user explicitly requested that the project evolve into a complete AWS produc
 - Added operational, security, design and SLO documentation.
 
 ## Verification performed in this environment
+
+> Historical record from the first AI-assisted pass. Current, re-run results are in `VALIDATION_STATUS.md` and supersede the "not run" lines below.
+
 - Python source compilation: passed.
 - SQLite functional smoke test: passed for enroll, waitlist, drop and promotion.
 - SQLite policy smoke test: passed for skip-and-retain of an ineligible waiter.
@@ -47,6 +50,9 @@ The user explicitly requested that the project evolve into a complete AWS produc
 - Updated the engineering scorecard to 9/10 for Observability, SRE and Operational Governance at the implementation-baseline level only.
 
 ## Additional verification in this environment
+
+> Historical. See `VALIDATION_STATUS.md` for current results.
+
 - Python compilation: passed after the uplift.
 - GitHub workflow, Dependabot, Compose and incident issue-template YAML parsing: passed.
 - Shell syntax validation for migration and post-deployment smoke scripts: passed.

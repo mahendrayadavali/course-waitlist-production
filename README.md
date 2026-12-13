@@ -242,7 +242,7 @@ Suggested starting objectives (validate with product owners before adoption):
 - Correctness: zero registrations above capacity; zero duplicate `(offering, learner)` registrations; FIFO promotion among eligible waiters.
 - Recovery: establish and test a business-approved RPO/RTO; do not assume the defaults meet it.
 
-Operational procedures are in `RUNBOOK.md`; security controls are in `SECURITY.md` and proposed SLOs are in `SLO.md`. Before production,
+Operational procedures are in `RUNBOOK.md`; security controls are in `SECURITY.md` and proposed SLOs are in `SLO.md`. First responses for common incidents:
 - Elevated 5xx / latency: inspect ALB target health, ECS deployments, application logs, DB connections and recent releases.
 - DB saturation: inspect CPU, connections, locks and slow queries; scale RDS or adjust connection pools only after diagnosis.
 - Failed deployment: stop rollout, restore prior task definition/image, then validate health and enrollment invariants.

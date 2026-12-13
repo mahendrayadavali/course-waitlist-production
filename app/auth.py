@@ -32,9 +32,12 @@ def current_principal(credentials: HTTPAuthorizationCredentials | None = Depends
     except Exception:
         raise HTTPException(status_code=401, detail="Invalid access token") from None
 
+ADMIN_GROUP = "Admins"
+
+
 def is_admin(principal: dict) -> bool:
-    groups = principal.get("cognito:groups", [])
-    return "Admins" in groups or "admin" in groups
+    """Only the Cognito group named in Terraform and the README grants admin rights."""
+    return ADMIN_GROUP in principal.get("cognito:groups", [])
 
 def require_admin(principal=Depends(current_principal)):
     if not is_admin(principal):

@@ -7,7 +7,7 @@ The service manages course offerings, learners, completed-course prerequisites, 
 1. Enrolled registrations for an offering never exceed its capacity.
 2. `(offering_id, learner_id)` is unique.
 3. A learner cannot be both enrolled and waitlisted for the same offering.
-4. Waitlist order is FIFO by `created_at`, then registration ID for deterministic ties.
+4. Waitlist order is FIFO by registration ID. IDs are assigned while the offering row is locked, so they follow arrival order across ECS tasks; `created_at` comes from each task's clock and is kept for auditing only.
 5. Promotion scans from the front and selects the first eligible learner.
 6. An ineligible learner encountered during promotion is skipped but retained in their original queue position.
 7. An already-enrolled learner is not evicted if their transcript later changes.

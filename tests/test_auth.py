@@ -102,6 +102,8 @@ def test_admin_group_grants_admin_and_learner_group_does_not():
     assert auth.is_admin(admin)
     assert auth.require_admin(admin) == admin
     assert not auth.is_admin({"cognito:groups": ["Learners"]})
+    # Only the exact group name from Terraform counts; look-alike groups grant nothing.
+    assert not auth.is_admin({"cognito:groups": ["admin"]})
     with pytest.raises(HTTPException) as exc:
         auth.require_admin({"cognito:groups": ["Learners"]})
     assert exc.value.status_code == 403

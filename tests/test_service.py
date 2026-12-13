@@ -165,3 +165,23 @@ def test_schema_normalizes_course_codes_and_deduplicates():
 def test_schema_rejects_blank_prerequisite():
     with pytest.raises(ValueError):
         OfferingCreate(id="CS-BAD", capacity=1, prerequisites=["   "])
+
+
+def test_queue_order_uses_registration_id_not_task_clock(db_session):
+    """Clock drift between ECS tasks must not let a later arrival jump the queue."""
+    from datetime import UTC, datetime, timedelta
+
+    seed_offering(db_session, capacity=1)
+    for learner in ("a", "b", "c"):
+        service.upsert_learner(db_session, LearnerUpsert(id=learner))
+    service.enroll(db_session, "TEST-COURSE", "a")
+    service.enroll(db_session, "TEST-COURSE", "b")
+    service.enroll(db_session, "TEST-COURSE", "c")
+    # Simulate "c" being written by a task whose clock runs an hour behind.
+    late = db_session.query(Registration).filter_by(learner_id="c").one()
+    late.created_at = datetime.now(UTC) - timedelta(hours=1)
+    db_session.commit()
+
+    assert service.snapshot(db_session, "TEST-COURSE")["waitlist"] == ["b", "c"]
+    assert service.enroll(db_session, "TEST-COURSE", "c")["position"] == 2
+    assert service.drop(db_session, "TEST-COURSE", "a")["promoted"] == ["b"]

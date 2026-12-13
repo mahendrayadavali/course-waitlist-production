@@ -24,7 +24,7 @@ Scores below distinguish **implemented engineering controls** from **operational
 | 1 (tie) | Observability | 9.0/10 | Instrumentation and alarms implemented; live ingestion/alert delivery not yet proven |
 | 1 (tie) | SRE / reliability | 9.0/10 | SLOs, burn alerts, resilience controls and DR plans implemented; exercises pending |
 | 1 (tie) | Operational governance | 9.0/10 | Governance artifacts and control guidance implemented; owners and sign-offs pending |
-| 4 (tie) | Domain correctness | 8.5/10 | 22 local tests pass; PostgreSQL concurrency suite is now enabled in CI but hosted run is pending |
+| 4 (tie) | Domain correctness | 8.5/10 | Full suite passes including PostgreSQL concurrency tests (see `VALIDATION_STATUS.md`) |
 | 4 (tie) | Application architecture | 8.5/10 | API/service separation, persistence and telemetry code in place; production load proof pending |
 | 4 (tie) | Data integrity | 8.5/10 | Constraints, migrations and row-locking logic implemented; PostgreSQL test run and restore evidence pending |
 | 4 (tie) | SDLC / CI | 8.5/10 | CI now explicitly wires PostgreSQL integration tests; hosted workflow has not yet run |
@@ -32,7 +32,7 @@ Scores below distinguish **implemented engineering controls** from **operational
 | 4 (tie) | Cloud architecture | 8.5/10 | Terraform architecture defined; fmt/validate/plan and AWS review pending |
 | 10 | Security / DevSecOps | 8.0/10 | Core controls implemented; independent threat review and penetration testing pending |
 
-These are implementation-baseline rankings, not a claim of live production readiness. Local test result: **22 passed, 2 PostgreSQL tests skipped**. The PostgreSQL tests are now configured to run in the hosted CI workflow, but no hosted CI result has been observed yet.
+These are implementation-baseline rankings, not a claim of live production readiness. Current test and CI results are recorded only in `VALIDATION_STATUS.md`.
 
 ## Overall interpretation
 
@@ -59,7 +59,7 @@ This section supersedes the baseline table above for scoring. The rubric is the 
 
 | Area | Before | After | What changed |
 |---|---:|---:|---|
-| Testing | 6.5 | 8.5 | 43 tests including PostgreSQL concurrency, JWT verification and invariant checks; coverage gate raised to 80% (measured 88%) |
+| Testing | 6.5 | 8.5 | Tests cover PostgreSQL concurrency, JWT verification, invariants and fault injection; coverage gate 80% (measured 89%, see `VALIDATION_STATUS.md`) |
 | Build and packaging | 6.0 | 8.5 | Hash-pinned lock files; Dockerfile installs only from the lock; RDS CA bundle checked against a SHA-256 |
 | CI | 6.0 | 8.5 | Build once, Trivy gate on fixable HIGH/CRITICAL, `terraform fmt -check`, `validate`, checkov gate, pinned action SHAs |
 | CD and release | 5.5 | 8.5 | Deploys the scanned image (no rebuild); gated migration task; smoke test with automatic rollback; optional read-load check; deploy concurrency lock |
@@ -75,17 +75,17 @@ This section supersedes the baseline table above for scoring. The rubric is the 
 ### Still open (not fixable in code)
 
 1. **Live proof.** No hosted CI run, no `terraform plan` or `apply`, no image build with Docker, no Trivy run, no pipeline run, no alarm test, no SNS delivery test. Each of these must be done in the real environment.
-2. **Owners and approvals.** CODEOWNERS still has `YOUR_ORG` placeholders, and the docs still have TBD owners. Branch protection and production reviewers are GitHub settings, not repository files.
+2. **Owners and approvals.** CODEOWNERS and `SERVICE_CATALOG.md` name the sole maintainer. Roles that need a real organisation (business owner, on-call rota, independent reviewers) are marked as not assigned rather than invented. Branch protection and production reviewers are GitHub settings, not repository files.
 3. **Digests.** The Python base image and the ADOT collector image are not pinned by digest. This needs registry access to resolve.
 4. **Per-route latency alarm.** Route-level latency needs metric dimensions confirmed in CloudWatch after the first deploy.
 5. **Exercises.** Load, failover, restore and rollback drills (DR_DRILL.md) have not been run.
 6. **Readonly root filesystem.** Enabled in Terraform but not run in a container. A write to a root path would fail at runtime.
-7. **Workflow linting.** Workflow YAML parses, but actionlint was not run here (see the tool-access note in the conversation).
+7. **Workflow linting.** Workflow YAML parses, but actionlint has not been run yet.
 8. **Terraform linting.** tflint was not added.
 
 ### Evidence available now
 
-- `pytest`: 43 passed (SQLite plus embedded PostgreSQL), coverage 88%.
+- `pytest`: full suite passes on SQLite and PostgreSQL 16, coverage 89% (see `VALIDATION_STATUS.md`).
 - `ruff`, `mypy`, `bandit`: clean. `pip-audit` on the installed environment: no known vulnerabilities.
 - `terraform fmt -check` and `terraform validate` (Terraform 1.10.5): pass.
 - `checkov`: 0 failed, 223 passed, 9 suppressed with justifications.
@@ -101,4 +101,4 @@ This section supersedes the baseline table above for scoring. The rubric is the 
 | Error-budget tracking | Hourly `scripts/error_budget.py` publishes `ErrorBudgetConsumedPercent`; alarms at 75% and 100% | Budget values from real traffic; the freeze is advisory until release tooling enforces it |
 | Failure injection | In-process fault tests in CI (`tests/test_chaos.py`): database outage, commit failure mid-enrollment, retry after transient failure; guarded live drill (`scripts/chaos_drill.py`) | A completed game-day drill with recorded results |
 
-Verification in this repository: 67 tests pass (including PostgreSQL), coverage 89%, checkov has 0 failures, Terraform validates and is formatted, and the static checks are clean. Nothing in this section has been exercised against AWS or GitHub.
+Verification in this repository: the full test suite passes including PostgreSQL (see `VALIDATION_STATUS.md`), checkov has 0 failures, Terraform validates and is formatted, and the static checks are clean. Nothing in this section has been exercised against AWS or GitHub.
