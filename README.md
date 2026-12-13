@@ -258,6 +258,7 @@ Operational procedures are in `RUNBOOK.md`; security controls are in `SECURITY.m
 - `scripts/migrate.py` — one-off privileged DB role bootstrap and Alembic migration task.
 - `SECURITY.md`, `RUNBOOK.md`, `SLO.md` — security, operations and reliability documentation.
 - `SERVICE_CATALOG.md`, `CHANGE_MANAGEMENT.md`, `INCIDENT_RESPONSE.md`, `POSTMORTEM_TEMPLATE.md`, `DR_DRILL.md`, `OPERATIONS_READINESS_CHECKLIST.md`, `ACCESS_REVIEW.md` — operational governance and resilience evidence.
+- `GOVERNANCE_SRE_ROADMAP.md` — planned (not yet implemented) governance and SRE steps for this demo project.
 - `tests/load/api_read_load.js` — k6 staging read-load profile.
 - `.github/workflows/` — CI and ECS deployment.
 - `Dockerfile`, `docker-compose.yml` — container build and local stack.

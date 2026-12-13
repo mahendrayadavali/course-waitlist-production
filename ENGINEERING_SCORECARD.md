@@ -74,6 +74,8 @@ This section supersedes the baseline table above for scoring. The rubric is the 
 
 ### Still open (not fixable in code)
 
+The planned steps to close these, and which of them need a live AWS account, are in `GOVERNANCE_SRE_ROADMAP.md`. They are not implemented in this demo setup.
+
 1. **Live proof.** No hosted CI run, no `terraform plan` or `apply`, no image build with Docker, no Trivy run, no pipeline run, no alarm test, no SNS delivery test. Each of these must be done in the real environment.
 2. **Owners and approvals.** CODEOWNERS and `SERVICE_CATALOG.md` name the sole maintainer. Roles that need a real organisation (business owner, on-call rota, independent reviewers) are marked as not assigned rather than invented. Branch protection and production reviewers are GitHub settings, not repository files.
 3. **Digests.** The Python base image and the ADOT collector image are not pinned by digest. This needs registry access to resolve.
