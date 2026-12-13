@@ -22,7 +22,7 @@ The PostgreSQL tests run 18 concurrent enrollment attempts against three seats a
 
 - `quality` job (tests including PostgreSQL 16 service, lint, types, security, dependency audit): **pass**.
 - `terraform` job (`fmt -check`, `validate`, checkov): **pass**.
-- `image` job: failed on 2026-12-12 because the pinned `aquasecurity/trivy-action` v0.28.0 depends on `setup-trivy@v0.2.1`, which no longer exists upstream. Fixed on this branch by pinning v0.36.0 by commit SHA.
+- `image` job: failed on 2026-12-12 because the pinned `aquasecurity/trivy-action` v0.28.0 depends on `setup-trivy@v0.2.1`, which no longer exists upstream. Fixed on this branch by pinning v0.36.0 by commit SHA. With the scanner working again, it found 9 fixable HIGH Debian CVEs in the base image (glibc, OpenSSL, zstd). The Dockerfile now applies Debian security updates at build time.
 
 ## Not verified (needs a real AWS account)
 
