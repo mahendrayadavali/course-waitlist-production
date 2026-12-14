@@ -25,6 +25,8 @@ RUN apt-get update \
 # Hash-verified install: every wheel must match the hashes in requirements.lock.
 COPY requirements.lock .
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+# pip and setuptools are not needed at runtime; removing them also removes the bundled copies the image scan flags.
+RUN pip uninstall -y pip setuptools wheel
 
 COPY app ./app
 COPY alembic.ini .
