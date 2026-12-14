@@ -34,7 +34,7 @@ This is a production-oriented reference baseline, **not a claim of production ce
 11. Define and prove backup RPO/RTO with point-in-time restore and AZ/failure recovery tests.
 12. Tune RDS capacity, ECS autoscaling, DB connection pools, WAF thresholds and cost controls using representative load tests.
 13. Keep `/metrics` restricted to Admins; use the OTLP/ADOT pipeline as the primary telemetry export path.
-14. Add idempotency keys for client retry safety before exposing payment-like or externally retried workflows.
+14. Make clients send an `Idempotency-Key` header on enroll and drop (supported, optional today), and add a scheduled purge of `idempotency_keys` rows older than 24 hours.
 
 The Terraform uses a production-oriented multi-AZ RDS configuration and NAT gateways in production. It creates billable AWS resources. Review `terraform plan` and expected cost before applying.
 
@@ -85,6 +85,8 @@ All `/v1` endpoints require a Cognito access token. Offering and transcript admi
 | DELETE | `/v1/offerings/{offering_id}/learners/{learner_id}` | Self or Admin |
 | GET | `/v1/offerings/{offering_id}` | Admin: full roster. Other authenticated users: seat counts, waitlist count and their own status/position only |
 | GET | `/metrics` | Admin |
+
+Enroll and drop accept an optional `Idempotency-Key` header (8–128 characters: letters, digits, `_`, `-`; a UUID works). A retry with the same key within 24 hours returns the original result with `"idempotent_replay": true`, even if the learner's state has changed since. Reusing a key for a different request returns 422. Keys are scoped per caller.
 
 Example admin payloads:
 
