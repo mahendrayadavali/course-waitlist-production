@@ -9,8 +9,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN groupadd --system app && useradd --system --gid app --home-dir /app app
 WORKDIR /app
 
+# Apply Debian security updates published after the base image was built, so the Trivy gate passes
+# without waiting for a new python:3.12-slim tag.
 # The RDS CA bundle is verified against a pinned SHA-256. Update the checksum when AWS rotates the bundle.
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
        -o /etc/ssl/certs/aws-rds-global-bundle.pem \

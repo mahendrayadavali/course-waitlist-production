@@ -1,35 +1,46 @@
-# Validation Status — 2026-12-12 (PostgreSQL CI wiring update)
+# Validation status
 
-## Passed locally
-- `python -m pytest -q`: **22 passed, 2 skipped**.
-- Python compilation: `python -m compileall -q app tests`.
-- Unit/API tests run against a fresh in-memory SQLite database per test, independent of any configured developer or CI PostgreSQL database.
-- The two PostgreSQL-specific tests are deliberately skipped locally unless `TEST_POSTGRES_URL` is supplied.
+This is the single source of truth for what has been verified. Other documents link here instead of repeating numbers.
 
-## PostgreSQL integration test wiring
-- CI now starts PostgreSQL 16 as a service and sets `TEST_POSTGRES_URL` explicitly.
-- CI keeps ordinary unit/API tests on SQLite, avoiding destructive schema creation against the shared PostgreSQL service.
-- The PostgreSQL integration test module creates its own SQLAlchemy engine and independent sessions for concurrent workers.
-- Tests cover 18 concurrent enrollment attempts against three seats, capacity invariants, FIFO promotion, and skip-and-retain behavior for temporarily ineligible waiters.
-- Cleanup is protected by `finally` blocks and deletes only test-specific records.
+Last updated: 2026-12-13, branch `assessment-polish`.
 
-## Not yet verified in this local workspace
-- PostgreSQL integration tests: not executed because no PostgreSQL server/container runtime or `TEST_POSTGRES_URL` is available here. They are now enabled in hosted CI when the workflow runs.
-- Hosted GitHub Actions result: pending an actual push/PR run.
-- Terraform fmt/init/validate/plan: Terraform/OpenTofu is not installed in this workspace.
-- AWS deployment and live CloudWatch/ADOT/X-Ray telemetry: no AWS CLI, Docker, credentials, or deployment role is available.
-- Ruff/mypy/security/dependency-audit checks: not claimed as passed.
+## Verified locally (Python 3.13, PostgreSQL 16)
 
-## Run locally
+| Check | Command | Result |
+|---|---|---|
+| Unit, API and PostgreSQL concurrency tests | `coverage run -m pytest -q` with `TEST_POSTGRES_URL` set | **68 passed, 0 skipped** |
+| Unit and API tests without PostgreSQL | `python -m pytest -q` | 66 passed, 2 skipped (the PostgreSQL tests) |
+| Coverage | `coverage report` | 89% (CI gate: 80%) |
+| Migrations | `alembic upgrade head` on an empty PostgreSQL 16 database | Pass |
+| Lint | `ruff check .` | Clean |
+| Types | `mypy app --ignore-missing-imports` | Clean |
+| Static security | `bandit -q -r app` | No findings |
+
+The PostgreSQL tests run 18 concurrent enrollment attempts against three seats and check capacity, FIFO promotion and skip-and-retain behaviour against real row locks.
+
+## Verified in hosted CI (GitHub Actions, `main`)
+
+- `quality` job (tests including PostgreSQL 16 service, lint, types, security, dependency audit): **pass**.
+- `terraform` job (`fmt -check`, `validate`, checkov): **pass**.
+- `image` job: failed on 2026-12-12 because the pinned `aquasecurity/trivy-action` v0.28.0 depends on `setup-trivy@v0.2.1`, which no longer exists upstream. Fixed on this branch by pinning v0.36.0 by commit SHA. With the scanner working again, it found 9 fixable HIGH Debian CVEs in the base image (glibc, OpenSSL, zstd). The Dockerfile now applies Debian security updates at build time.
+
+## Not verified (needs a real AWS account)
+
+- `terraform plan` / `apply`, cost review.
+- Live CloudWatch, ADOT and X-Ray telemetry, SNS alert delivery.
+- Load, soak, failover, restore and rollback drills (`DR_DRILL.md`).
+- Penetration test and threat-model review.
+
+None of these are claimed as done anywhere in this repository.
+
+## Reproduce
+
 ```bash
-python -m pip install -r requirements-dev.txt
-python -m pytest -q
+python -m pip install -r requirements-dev.lock
+export AUTH_REQUIRED=false
+export TEST_POSTGRES_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/TEST_DB'  # disposable DB only
+coverage run -m pytest -q && coverage report
+ruff check . && mypy app --ignore-missing-imports && bandit -q -r app
 ```
 
-## Run PostgreSQL integration tests
-```bash
-export TEST_POSTGRES_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/TEST_DB'
-python -m pytest -q tests/test_service_postgres.py
-```
-
-Use a dedicated disposable database only. Never point integration tests at production data.
+Never point the integration tests at a database that holds real data.

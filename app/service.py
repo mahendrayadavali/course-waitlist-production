@@ -7,7 +7,12 @@ def _courses(raw: list[str]) -> set[str]:
     return set(raw)
 
 def _promote(db: Session, offering: Offering) -> list[str]:
-    """Fill free seats from the queue, preserving FIFO among eligible learners."""
+    """Fill free seats from the queue, preserving FIFO among eligible learners.
+
+    Queue order is the registration id. Every registration for an offering is inserted while the
+    offering row is locked, so ids follow lock order. Wall-clock timestamps from different ECS tasks
+    can drift, so they are kept for auditing only and never decide queue position.
+    """
     enrolled_count = db.scalar(select(func.count()).select_from(Registration).where(
         Registration.offering_id == offering.id, Registration.status == "ENROLLED"))
     free = offering.capacity - (enrolled_count or 0)
@@ -18,7 +23,7 @@ def _promote(db: Session, offering: Offering) -> list[str]:
     rows = db.execute(select(Registration, Learner).join(
         Learner, Learner.id == Registration.learner_id
     ).where(Registration.offering_id == offering.id, Registration.status == "WAITLISTED")
-      .order_by(Registration.created_at, Registration.id).with_for_update(of=Registration)).all()
+      .order_by(Registration.id).with_for_update(of=Registration)).all()
     promoted = []
     for reg, learner in rows:
         if free <= 0:
@@ -76,8 +81,7 @@ def enroll(db: Session, offering_id: str, learner_id: str):
         if existing.status == "WAITLISTED":
             position = db.scalar(select(func.count()).select_from(Registration).where(
                 Registration.offering_id == offering_id, Registration.status == "WAITLISTED",
-                (Registration.created_at < existing.created_at) |
-                ((Registration.created_at == existing.created_at) & (Registration.id <= existing.id))))
+                Registration.id <= existing.id))
         db.commit()
         return {"learner_id": learner_id, "status": "ALREADY_" + existing.status,
                 "position": position, "promoted": []}
@@ -124,7 +128,7 @@ def learner_snapshot(db: Session, offering_id: str, learner_id: str | None):
     if not offering:
         raise HTTPException(404, "Offering not found")
     rows = db.execute(select(Registration.learner_id, Registration.status).where(
-        Registration.offering_id == offering_id).order_by(Registration.created_at, Registration.id)).all()
+        Registration.offering_id == offering_id).order_by(Registration.id)).all()
     enrolled_count = sum(1 for r in rows if r.status == "ENROLLED")
     waiting = [r.learner_id for r in rows if r.status == "WAITLISTED"]
     mine = next((r for r in rows if learner_id is not None and r.learner_id == learner_id), None)
@@ -142,7 +146,7 @@ def snapshot(db: Session, offering_id: str):
     if not offering:
         raise HTTPException(404, "Offering not found")
     rows = db.execute(select(Registration.learner_id, Registration.status).where(
-        Registration.offering_id == offering_id).order_by(Registration.created_at, Registration.id)).all()
+        Registration.offering_id == offering_id).order_by(Registration.id)).all()
     enrolled = [r.learner_id for r in rows if r.status == "ENROLLED"]
     waiting = [r.learner_id for r in rows if r.status == "WAITLISTED"]
     return {"offering_id": offering_id, "capacity": offering.capacity,

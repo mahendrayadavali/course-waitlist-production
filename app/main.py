@@ -179,8 +179,7 @@ def upsert_learner(
 
 def authorize_learner(learner_id: str, principal: dict):
     """Allow self-service access or an explicitly privileged administrator."""
-    groups = principal.get("cognito:groups", [])
-    if principal.get("sub") != learner_id and "Admins" not in groups and "admin" not in groups:
+    if principal.get("sub") != learner_id and not is_admin(principal):
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="Cannot manage another learner")
 

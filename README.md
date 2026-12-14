@@ -242,7 +242,7 @@ Suggested starting objectives (validate with product owners before adoption):
 - Correctness: zero registrations above capacity; zero duplicate `(offering, learner)` registrations; FIFO promotion among eligible waiters.
 - Recovery: establish and test a business-approved RPO/RTO; do not assume the defaults meet it.
 
-Operational procedures are in `RUNBOOK.md`; security controls are in `SECURITY.md` and proposed SLOs are in `SLO.md`. Before production,
+Operational procedures are in `RUNBOOK.md`; security controls are in `SECURITY.md` and proposed SLOs are in `SLO.md`. First responses for common incidents:
 - Elevated 5xx / latency: inspect ALB target health, ECS deployments, application logs, DB connections and recent releases.
 - DB saturation: inspect CPU, connections, locks and slow queries; scale RDS or adjust connection pools only after diagnosis.
 - Failed deployment: stop rollout, restore prior task definition/image, then validate health and enrollment invariants.
@@ -258,6 +258,7 @@ Operational procedures are in `RUNBOOK.md`; security controls are in `SECURITY.m
 - `scripts/migrate.py` — one-off privileged DB role bootstrap and Alembic migration task.
 - `SECURITY.md`, `RUNBOOK.md`, `SLO.md` — security, operations and reliability documentation.
 - `SERVICE_CATALOG.md`, `CHANGE_MANAGEMENT.md`, `INCIDENT_RESPONSE.md`, `POSTMORTEM_TEMPLATE.md`, `DR_DRILL.md`, `OPERATIONS_READINESS_CHECKLIST.md`, `ACCESS_REVIEW.md` — operational governance and resilience evidence.
+- `GOVERNANCE_SRE_ROADMAP.md` — planned (not yet implemented) governance and SRE steps for this demo project.
 - `tests/load/api_read_load.js` — k6 staging read-load profile.
 - `.github/workflows/` — CI and ECS deployment.
 - `Dockerfile`, `docker-compose.yml` — container build and local stack.
