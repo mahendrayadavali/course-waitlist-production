@@ -1,6 +1,6 @@
 -r requirements.txt
 pytest>=9.2.0,<10
-httpx>=0.28,<1
+httpx>=0.29.0,<1
 ruff>=0.17.7,<1
 mypy>=1.16,<2
 bandit>=1.9.4,<2
