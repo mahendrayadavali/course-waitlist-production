@@ -207,6 +207,8 @@ The full apply creates the ALB, HTTPS listener, WAF, Cognito, ECS service, CPU/r
 
 CI builds the image once, scans it with Trivy (fails on fixable HIGH/CRITICAL findings) and uploads it as an artifact. The deploy workflow downloads that exact image, pushes it to ECR under its commit SHA, runs the migration task, deploys, runs the smoke test and rolls back if post-deploy checks fail. Nothing is rebuilt at deploy time.
 
+Until `ECS_CLUSTER` is set, the deploy job is skipped rather than failing, so a repository with no AWS account connected keeps a clean `main`.
+
 Set repository variables:
 - `AWS_REGION`, `ECR_REPOSITORY` (for example `course-waitlist-prod`), `ECS_CLUSTER`, `ECS_SERVICE` (for example `course-waitlist-prod`)
 - `MIGRATION_TASK_FAMILY` (`course-waitlist-prod-migration`)

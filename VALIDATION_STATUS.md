@@ -25,7 +25,8 @@ The property-based test (`tests/test_properties.py`, Hypothesis) runs 400 random
 
 - `quality` job (tests including PostgreSQL 16 service, lint, types, security, dependency audit): **pass**.
 - `terraform` job (`fmt -check`, `validate`, checkov): **pass**.
-- `image` job: failed on 2026-12-12 because the pinned `aquasecurity/trivy-action` v0.28.0 depends on `setup-trivy@v0.2.1`, which no longer exists upstream. Fixed on this branch by pinning v0.36.0 by commit SHA. With the scanner working again, it found 9 fixable HIGH Debian CVEs in the base image (glibc, OpenSSL, zstd). The Dockerfile now applies Debian security updates at build time.
+- `image` job (build once, Trivy scan failing on fixable HIGH/CRITICAL findings): **pass** since 13 Dec 2026. It had failed on 2026-12-12 because the pinned `aquasecurity/trivy-action` v0.28.0 depended on `setup-trivy@v0.2.1`, which no longer exists upstream; it is now pinned to v0.36.0 by commit SHA. With the scanner working again, it found 9 fixable HIGH Debian CVEs in the base image (glibc, OpenSSL, zstd), which the Dockerfile now clears at build time.
+- `Deploy to ECS` workflow: skipped while the repository's AWS deployment variables are unset, since no AWS account is connected to this repository.
 
 ## Not verified (needs a real AWS account)
 
